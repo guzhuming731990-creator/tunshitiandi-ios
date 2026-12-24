@@ -1,0 +1,119 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+env:
+  UPSTREAM_ZIP: https://codeload.github.com/Quantum-Links/TunShiTianDi.Godot/zip/refs/heads/main
+  GODOT_TAG: 4.8-stable
+  GODOT_VER: 4.8.stable
+  APP_NAME: TunShiTianDi
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 180
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch upstream source and apply iOS patches
+        run: |
+          set -euxo pipefail
+          curl -fL -o src.zip "$UPSTREAM_ZIP"
+          unzip -q src.zip
+          mv TunShiTianDi.Godot-main game
+          python3 ios/patch_ios.py game
+          echo "--- verify ---"
+          grep -n 'has_feature("ios")' game/game/rendering/game_display.gd game/game/ui/touch_controls.gd
+          grep -n 'name="iOS"' game/export_presets.cfg
+          grep -n 'orientation' game/project.godot
+
+      - name: Install Godot editor
+        run: |
+          set -euxo pipefail
+          ARCH=$(uname -m)
+          curl -fL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_macos.${ARCH}.zip"
+          unzip -q godot.zip
+          sudo mv Godot.app /Applications/Godot.app
+          sudo xattr -rd com.apple.quarantine /Applications/Godot.app || true
+          /Applications/Godot.app/Contents/MacOS/Godot --version
+
+      - name: Install export templates
+        run: |
+          set -euxo pipefail
+          curl -fL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_export_templates.tpz"
+          unzip -q templates.tpz -d tpl
+          DEST="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VER}"
+          rm -rf "$DEST"
+          mkdir -p "$(dirname "$DEST")"
+          mv tpl/templates "$DEST"
+          ls -l "$DEST/ios.zip"
+
+      - name: Import project resources
+        working-directory: game
+        run: |
+          set -uxo pipefail
+          /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --import || echo "import reported issues, continuing"
+          ls .godot | head
+
+      - name: Export Xcode project
+        working-directory: game
+        run: |
+          set -euxo pipefail
+          mkdir -p build/ios
+          /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --export-release "iOS" "build/ios/${APP_NAME}.ipa"
+          ls -la build/ios
+          find build/ios -maxdepth 1 -name "*.xcodeproj"
+
+      - name: Build unsigned .app
+        working-directory: game
+        run: |
+          set -euxo pipefail
+          PROJ=$(find build/ios -maxdepth 1 -name "*.xcodeproj" | head -1)
+          test -n "$PROJ"
+          SCHEME=$(basename "$PROJ" .xcodeproj)
+          echo "project=$PROJ scheme=$SCHEME"
+          xcodebuild -project "$PROJ" -scheme "$SCHEME" -configuration Release \
+            -sdk iphoneos -destination "generic/platform=iOS" \
+            -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" \
+            build
+
+      - name: Package unsigned IPA
+        working-directory: game
+        run: |
+          set -euxo pipefail
+          APP=$(find build/dd/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          test -n "$APP"
+          echo "app=$APP"
+          rm -rf pkg && mkdir -p pkg/Payload
+          cp -R "$APP" pkg/Payload/
+          (cd pkg && zip -qry "../${APP_NAME}-ios-unsigned.ipa" Payload)
+          ls -lh "${APP_NAME}-ios-unsigned.ipa"
+          shasum -a 256 "${APP_NAME}-ios-unsigned.ipa" | tee "${APP_NAME}-ios-unsigned.ipa.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: |
+            game/TunShiTianDi-ios-unsigned.ipa
+            game/TunShiTianDi-ios-unsigned.ipa.sha256
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ios-build-${{ github.run_number }}
+          name: 吞食天地 HD-2D · iOS 未签名包 #${{ github.run_number }}
+          body: |
+            在 macOS runner 上从上游源码构建的 iOS 未签名 IPA，供 SideStore / AltStore 用免费 Apple ID 自签安装。
+            上游项目：https://github.com/Quantum-Links/TunShiTianDi.Godot
+          files: |
+            game/TunShiTianDi-ios-unsigned.ipa
+            game/TunShiTianDi-ios-unsigned.ipa.sha256
