@@ -5,18 +5,27 @@ workflows:
     max_build_duration: 120
     environment:
       vars:
-        UPSTREAM_ZIP: "https://codeload.github.com/Quantum-Links/TunShiTianDi.Godot/zip/refs/heads/main"
+        UPSTREAM_REPO: "https://github.com/Quantum-Links/TunShiTianDi.Godot.git"
         GODOT_TAG: "4.8-stable"
         GODOT_VER: "4.8.stable"
         APP_NAME: "TunShiTianDi"
     scripts:
+      - name: 检查并清理磁盘空间
+        script: |
+          set -x
+          df -h /
+          sudo rm -rf /Library/Developer/CoreSimulator/Profiles/Runtimes/* || true
+          rm -rf "$HOME/Library/Developer/Xcode/DerivedData"/* || true
+          rm -rf "$HOME/Library/Developer/CoreSimulator/Caches"/* || true
+          rm -rf "$HOME/Library/Caches"/* || true
+          df -h /
+
       - name: 拉取上游源码并打 iOS 补丁
         script: |
           set -e
-          curl -fL -o src.zip "$UPSTREAM_ZIP"
-          unzip -q src.zip
+          df -h / | tail -1
           rm -rf game
-          mv TunShiTianDi.Godot-main game
+          git clone --depth 1 "$UPSTREAM_REPO" game
           python3 ios/patch_ios.py game
           grep -n 'has_feature("ios")' game/game/rendering/game_display.gd game/game/ui/touch_controls.gd
           grep -n 'name="iOS"' game/export_presets.cfg
@@ -27,15 +36,18 @@ workflows:
           ARCH=$(uname -m)
           echo "arch=$ARCH"
           curl -fL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_macos.${ARCH}.zip"
-          unzip -q godot.zip
+          unzip -q -o godot.zip
+          rm -f godot.zip
           ./Godot.app/Contents/MacOS/Godot --version
           curl -fL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_export_templates.tpz"
-          unzip -q templates.tpz -d tpl
           DEST="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VER}"
           rm -rf "$DEST"
-          mkdir -p "$(dirname "$DEST")"
-          mv tpl/templates "$DEST"
+          mkdir -p "$DEST"
+          unzip -q -o templates.tpz "templates/ios.zip" -d tpl
+          mv tpl/templates/ios.zip "$DEST/ios.zip"
+          rm -rf tpl templates.tpz
           ls -l "$DEST/ios.zip"
+          df -h / | tail -1
 
       - name: 导入资源并导出 Xcode 工程
         script: |
@@ -45,6 +57,7 @@ workflows:
           mkdir -p build/ios
           ../Godot.app/Contents/MacOS/Godot --headless --path . --export-release "iOS" "build/ios/${APP_NAME}.ipa"
           ls -la build/ios
+          df -h / | tail -1
 
       - name: 编译未签名 .app 并打包 IPA
         script: |
