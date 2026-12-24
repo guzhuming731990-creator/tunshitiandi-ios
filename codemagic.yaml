@@ -23,7 +23,6 @@ workflows:
       - name: 拉取上游源码并打 iOS 补丁
         script: |
           set -e
-          df -h / | tail -1
           rm -rf game
           git clone --depth 1 "$UPSTREAM_REPO" game
           python3 ios/patch_ios.py game
@@ -34,7 +33,6 @@ workflows:
         script: |
           set -e
           ARCH=$(uname -m)
-          echo "arch=$ARCH"
           curl -fL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_macos.${ARCH}.zip"
           unzip -q -o godot.zip
           rm -f godot.zip
@@ -47,7 +45,6 @@ workflows:
           mv tpl/templates/ios.zip "$DEST/ios.zip"
           rm -rf tpl templates.tpz
           ls -l "$DEST/ios.zip"
-          df -h / | tail -1
 
       - name: 导入资源并导出 Xcode 工程
         script: |
@@ -57,7 +54,6 @@ workflows:
           mkdir -p build/ios
           ../Godot.app/Contents/MacOS/Godot --headless --path . --export-release "iOS" "build/ios/${APP_NAME}.ipa"
           ls -la build/ios
-          df -h / | tail -1
 
       - name: 编译未签名 .app 并打包 IPA
         script: |
@@ -83,11 +79,14 @@ workflows:
         script: |
           cd game
           F="${APP_NAME}-ios-unsigned.ipa"
-          echo "== temp.sh =="
-          curl -fsS --upload-file "$F" https://temp.sh/upload || true
+          echo "== catbox =="
+          curl -fsS -F "reqtype=fileupload" -F "fileToUpload=@$F" https://catbox.moe/user/api.php || true
           echo
-          echo "== bashupload =="
-          curl -fsS -T "$F" https://bashupload.com/ || true
+          echo "== litterbox 72h =="
+          curl -fsS -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@$F" https://litterbox.catbox.moe/resources/internals/api.php || true
+          echo
+          echo "== 0x0.st =="
+          curl -fsS -F "file=@$F" https://0x0.st || true
           echo
 
     artifacts:
