@@ -79,5 +79,16 @@ workflows:
           ls -lh "${APP_NAME}-ios-unsigned.ipa"
           shasum -a 256 "${APP_NAME}-ios-unsigned.ipa"
 
+      - name: 上传未签名 IPA 取下载直链
+        script: |
+          cd game
+          F="${APP_NAME}-ios-unsigned.ipa"
+          echo "== temp.sh =="
+          curl -fsS --upload-file "$F" https://temp.sh/upload || true
+          echo
+          echo "== bashupload =="
+          curl -fsS -T "$F" https://bashupload.com/ || true
+          echo
+
     artifacts:
       - game/TunShiTianDi-ios-unsigned.ipa
