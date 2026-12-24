@@ -16,7 +16,11 @@ env:
 
 jobs:
   build:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-13, macos-15]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 180
 
     steps:
@@ -38,11 +42,13 @@ jobs:
         run: |
           set -euxo pipefail
           ARCH=$(uname -m)
+          echo "host arch=$ARCH runner=${{ matrix.os }}"
           curl -fL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_macos.${ARCH}.zip"
           unzip -q godot.zip
           sudo mv Godot.app /Applications/Godot.app
           sudo xattr -rd com.apple.quarantine /Applications/Godot.app || true
           /Applications/Godot.app/Contents/MacOS/Godot --version
+          xcodebuild -version
 
       - name: Install export templates
         run: |
@@ -101,7 +107,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ios-ipa
+          name: ios-ipa-${{ matrix.os }}
           path: |
             game/TunShiTianDi-ios-unsigned.ipa
             game/TunShiTianDi-ios-unsigned.ipa.sha256
@@ -109,8 +115,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ios-build-${{ github.run_number }}
-          name: 吞食天地 HD-2D · iOS 未签名包 #${{ github.run_number }}
+          tag_name: ios-build-${{ github.run_number }}-${{ matrix.os }}
+          name: 吞食天地 HD-2D · iOS 未签名包 #${{ github.run_number }} (${{ matrix.os }})
           body: |
             在 macOS runner 上从上游源码构建的 iOS 未签名 IPA，供 SideStore / AltStore 用免费 Apple ID 自签安装。
             上游项目：https://github.com/Quantum-Links/TunShiTianDi.Godot
