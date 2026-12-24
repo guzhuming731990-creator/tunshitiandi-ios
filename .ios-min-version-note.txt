@@ -1,0 +1,1 @@
+application/min_ios_version="15.0"
