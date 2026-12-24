@@ -1,0 +1,70 @@
+workflows:
+  ios-unsigned:
+    name: 吞食天地 iOS 未签名包
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      vars:
+        UPSTREAM_ZIP: "https://codeload.github.com/Quantum-Links/TunShiTianDi.Godot/zip/refs/heads/main"
+        GODOT_TAG: "4.8-stable"
+        GODOT_VER: "4.8.stable"
+        APP_NAME: "TunShiTianDi"
+    scripts:
+      - name: 拉取上游源码并打 iOS 补丁
+        script: |
+          set -e
+          curl -fL -o src.zip "$UPSTREAM_ZIP"
+          unzip -q src.zip
+          rm -rf game
+          mv TunShiTianDi.Godot-main game
+          python3 ios/patch_ios.py game
+          grep -n 'has_feature("ios")' game/game/rendering/game_display.gd game/game/ui/touch_controls.gd
+          grep -n 'name="iOS"' game/export_presets.cfg
+
+      - name: 安装 Godot 4.8 与导出模板
+        script: |
+          set -e
+          ARCH=$(uname -m)
+          echo "arch=$ARCH"
+          curl -fL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_macos.${ARCH}.zip"
+          unzip -q godot.zip
+          ./Godot.app/Contents/MacOS/Godot --version
+          curl -fL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_export_templates.tpz"
+          unzip -q templates.tpz -d tpl
+          DEST="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VER}"
+          rm -rf "$DEST"
+          mkdir -p "$(dirname "$DEST")"
+          mv tpl/templates "$DEST"
+          ls -l "$DEST/ios.zip"
+
+      - name: 导入资源并导出 Xcode 工程
+        script: |
+          set -e
+          cd game
+          ../Godot.app/Contents/MacOS/Godot --headless --path . --import || echo "import warnings, continuing"
+          mkdir -p build/ios
+          ../Godot.app/Contents/MacOS/Godot --headless --path . --export-release "iOS" "build/ios/${APP_NAME}.ipa"
+          ls -la build/ios
+
+      - name: 编译未签名 .app 并打包 IPA
+        script: |
+          set -e
+          cd game
+          PROJ=$(find build/ios -maxdepth 1 -name "*.xcodeproj" | head -1)
+          SCHEME=$(basename "$PROJ" .xcodeproj)
+          xcodebuild -project "$PROJ" -scheme "$SCHEME" -configuration Release \
+            -sdk iphoneos -destination "generic/platform=iOS" \
+            -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" \
+            build
+          APP=$(find build/dd/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          echo "app=$APP"
+          rm -rf pkg && mkdir -p pkg/Payload
+          cp -R "$APP" pkg/Payload/
+          (cd pkg && zip -qry "../${APP_NAME}-ios-unsigned.ipa" Payload)
+          ls -lh "${APP_NAME}-ios-unsigned.ipa"
+          shasum -a 256 "${APP_NAME}-ios-unsigned.ipa"
+
+    artifacts:
+      - game/TunShiTianDi-ios-unsigned.ipa
